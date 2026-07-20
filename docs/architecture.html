@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Vacation-Rental Marketplace — Production Architecture</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        width: 1600px;
+        padding: 48px 56px 40px;
+        font-family: Inter, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        color: #222;
+        background: #fff;
+      }
+      header { margin-bottom: 28px; }
+      h1 { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+      .sub { margin-top: 6px; font-size: 14px; color: #717171; }
+
+      .tier {
+        display: grid;
+        grid-template-columns: 132px 1fr;
+        gap: 20px;
+        align-items: stretch;
+        margin-bottom: 14px;
+      }
+      .tier-label {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        text-align: right;
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: #717171;
+        padding-right: 4px;
+      }
+      .band {
+        border: 1.5px solid #e6e6e6;
+        border-radius: 14px;
+        padding: 16px;
+        display: flex;
+        gap: 12px;
+        background: #fcfcfc;
+      }
+      .band.edge   { background: #fff5f7; border-color: #ffd0da; }
+      .band.svc    { background: #f4f9ff; border-color: #cfe4fb; }
+      .band.data   { background: #f4fbf6; border-color: #ccebd6; }
+      .band.async  { background: #fffaf2; border-color: #f6e0bd; }
+      .band.ops    { background: #f8f7fc; border-color: #ded9f0; }
+
+      .box {
+        flex: 1;
+        background: #fff;
+        border: 1.5px solid #dcdcdc;
+        border-radius: 10px;
+        padding: 12px 13px;
+        min-height: 78px;
+      }
+      .box .t { font-size: 13.5px; font-weight: 650; line-height: 1.25; }
+      .box .d { margin-top: 5px; font-size: 11.5px; line-height: 1.42; color: #6a6a6a; }
+      .box .tag {
+        display: inline-block;
+        margin-top: 7px;
+        font-size: 10px;
+        font-weight: 600;
+        color: #ff385c;
+        background: #ffe8ec;
+        border-radius: 5px;
+        padding: 2px 6px;
+      }
+      .box.accent { border-color: #ff385c; border-width: 2px; }
+
+      .flow {
+        text-align: center;
+        font-size: 17px;
+        color: #c2c2c2;
+        margin: -6px 0 8px 152px;
+        letter-spacing: 10px;
+      }
+
+      footer {
+        margin-top: 26px;
+        border-top: 1.5px solid #ebebeb;
+        padding-top: 16px;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 22px;
+      }
+      footer h3 {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: #ff385c;
+        margin-bottom: 7px;
+      }
+      footer li {
+        list-style: none;
+        font-size: 11.5px;
+        line-height: 1.62;
+        color: #4a4a4a;
+        padding-left: 11px;
+        position: relative;
+      }
+      footer li::before {
+        content: "";
+        position: absolute;
+        left: 0; top: 7px;
+        width: 4px; height: 4px;
+        border-radius: 50%;
+        background: #d3d3d3;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Vacation-Rental Marketplace — Production Architecture</h1>
+      <p class="sub">
+        Scaling strategy for frontend, backend, storage, search and deployment.
+        Read-heavy workload (~100:1 browse-to-book); the listing page is the hot path.
+      </p>
+    </header>
+
+    <!-- CLIENTS -->
+    <div class="tier">
+      <div class="tier-label">Clients</div>
+      <div class="band">
+        <div class="box"><div class="t">Web — Next.js</div><div class="d">RSC + streaming SSR. Listing pages statically generated, revalidated on write (ISR).</div></div>
+        <div class="box"><div class="t">iOS / Android</div><div class="d">Native clients against the same public API gateway.</div></div>
+        <div class="box"><div class="t">Partner / Host tools</div><div class="d">Channel-manager and host dashboards via a rate-limited public API.</div></div>
+      </div>
+    </div>
+    <div class="flow">↓ ↓ ↓</div>
+
+    <!-- EDGE -->
+    <div class="tier">
+      <div class="tier-label">Edge</div>
+      <div class="band edge">
+        <div class="box accent"><div class="t">Global CDN + Edge Cache</div><div class="d">Static assets, ISR HTML and image variants served from PoPs near the user.</div><span class="tag">Cache-hit &gt;90% on listing HTML</span></div>
+        <div class="box"><div class="t">Image CDN</div><div class="d">On-the-fly resize to AVIF/WebP; one origin master, many derivatives. Signed URLs.</div></div>
+        <div class="box"><div class="t">WAF / DDoS / Bot</div><div class="d">Rate limiting, scraper defence, TLS termination.</div></div>
+        <div class="box"><div class="t">API Gateway</div><div class="d">AuthN (OIDC/JWT), routing, quotas, request tracing.</div></div>
+      </div>
+    </div>
+    <div class="flow">↓ ↓ ↓</div>
+
+    <!-- SERVICES -->
+    <div class="tier">
+      <div class="tier-label">Services</div>
+      <div class="band svc">
+        <div class="box"><div class="t">Search &amp; Discovery</div><div class="d">Geo + availability + price filtering, ranking, personalisation.</div></div>
+        <div class="box accent"><div class="t">Listing Service</div><div class="d">Listing read/write, photo tour ordering, amenities. Hot path — heavily cached.</div><span class="tag">Read replicas + Redis</span></div>
+        <div class="box"><div class="t">Availability &amp; Pricing</div><div class="d">Calendar, dynamic pricing, minimum stays. Source of truth for bookable dates.</div></div>
+        <div class="box"><div class="t">Booking &amp; Payments</div><div class="d">Reservation state machine, idempotent writes, PSP integration, payouts, escrow.</div></div>
+        <div class="box"><div class="t">Reviews, Messaging, Identity</div><div class="d">Guest/host comms, ratings aggregation, KYC and trust signals.</div></div>
+      </div>
+    </div>
+    <div class="flow">↓ ↓ ↓</div>
+
+    <!-- DATA -->
+    <div class="tier">
+      <div class="tier-label">Data</div>
+      <div class="band data">
+        <div class="box"><div class="t">PostgreSQL (primary)</div><div class="d">Listings, bookings, users. Sharded by region/listing-id; read replicas per region.</div></div>
+        <div class="box accent"><div class="t">Elasticsearch / OpenSearch</div><div class="d">Denormalised listing index with geo-shape + date-range fields. Rebuilt from CDC, never queried transactionally.</div><span class="tag">Search fan-out</span></div>
+        <div class="box"><div class="t">Redis</div><div class="d">Hot listings, search-result and session cache. Also holds short-lived booking holds.</div></div>
+        <div class="box"><div class="t">Object Storage (S3)</div><div class="d">Original photo masters; immutable, versioned, CDN-fronted.</div></div>
+        <div class="box"><div class="t">Warehouse (Snowflake)</div><div class="d">Analytics, ranking-model training, fraud features.</div></div>
+      </div>
+    </div>
+    <div class="flow">↓ ↓ ↓</div>
+
+    <!-- ASYNC -->
+    <div class="tier">
+      <div class="tier-label">Async</div>
+      <div class="band async">
+        <div class="box"><div class="t">Kafka — event backbone</div><div class="d">listing.updated, booking.confirmed, payment.settled. Decouples writes from every read model.</div></div>
+        <div class="box"><div class="t">CDC → Search Indexer</div><div class="d">Postgres change stream reindexes Elasticsearch, so search is eventually consistent without dual writes.</div></div>
+        <div class="box"><div class="t">Cache Invalidation</div><div class="d">listing.updated purges the CDN path and triggers ISR revalidation for that page.</div></div>
+        <div class="box"><div class="t">Workers</div><div class="d">Image derivatives, email/push, payouts, fraud scoring.</div></div>
+      </div>
+    </div>
+    <div class="flow">↓ ↓ ↓</div>
+
+    <!-- PLATFORM -->
+    <div class="tier">
+      <div class="tier-label">Platform</div>
+      <div class="band ops">
+        <div class="box"><div class="t">Deployment</div><div class="d">Frontend on Vercel (preview per PR). Services on Kubernetes across ≥3 AZs, multi-region active-active.</div></div>
+        <div class="box"><div class="t">CI/CD</div><div class="d">Trunk-based. Typecheck → unit → Playwright visual + a11y gates → canary → progressive rollout.</div></div>
+        <div class="box"><div class="t">Observability</div><div class="d">OpenTelemetry traces, RED metrics, Core Web Vitals RUM, SLO-based alerting.</div></div>
+        <div class="box"><div class="t">Resilience</div><div class="d">Circuit breakers, bulkheads, graceful degradation: search falls back to cached results before it fails.</div></div>
+      </div>
+    </div>
+
+    <footer>
+      <div>
+        <h3>Frontend scaling</h3>
+        <ul>
+          <li>Listing pages pre-rendered; ISR revalidation on listing.updated</li>
+          <li>Photo tour + lightbox code-split, loaded on first open</li>
+          <li>Responsive image sets; AVIF/WebP; priority hint on the hero photo</li>
+          <li>CDN absorbs the read spike — origin sees a fraction of traffic</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Backend scaling</h3>
+        <ul>
+          <li>Stateless services, horizontally autoscaled on p95 latency</li>
+          <li>Read path served from replicas + Redis; writes go to the primary</li>
+          <li>Bookings are idempotent and use optimistic locking on the calendar</li>
+          <li>Per-tenant rate limits at the gateway</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Storage &amp; search</h3>
+        <ul>
+          <li>Shard Postgres by region; keep bookings co-located with their listing</li>
+          <li>Search index rebuilt from CDC — no dual writes, no drift</li>
+          <li>Availability is authoritative in Postgres, denormalised into the index</li>
+          <li>Photo masters immutable in S3; derivatives generated at the edge</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Key trade-offs</h3>
+        <ul>
+          <li>Search is eventually consistent (seconds) — acceptable for browse</li>
+          <li>Booking is strongly consistent — double-booking is unacceptable</li>
+          <li>Cache aggressively on read; invalidate by event, never by TTL guesswork</li>
+          <li>Degrade rather than fail: stale results beat an error page</li>
+        </ul>
+      </div>
+    </footer>
+  </body>
+</html>
